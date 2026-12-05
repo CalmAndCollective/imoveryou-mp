@@ -3,14 +3,19 @@
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
 const {WebSocketServer}=require('ws');
 const A=2400,TICK=30,DT=1/TICK,PORT=process.env.PORT||3000,DEV_KEY=process.env.DEV_KEY||'devtest';
-const PTS={kill:20,bot:5,floor:30};                       // points earned per player kill / bot kill / floor climbed
 // Per-player test settings (changed from the test panel, affect only that player).
-const DEF={speed:290,maxCharge:.4,minSpd:400,maxSpd:1400,rec:.25,arrowLife:.9,arrowDmg:34,bounceK:1,dashCd:1.6,dashSpd:1500,dashTime:.14,curveWin:1,curveK:1,need:3,lives:5,healTime:3,healDelay:1.5,god:false,selfHit:true,healOn:true};
-const LIM={speed:[100,900],maxCharge:[.1,5],minSpd:[100,2000],maxSpd:[200,3000],rec:[0,2],arrowLife:[.2,3],arrowDmg:[1,200],bounceK:[0,1.2],dashCd:[0,5],dashSpd:[300,4000],dashTime:[.05,.6],curveWin:[0,3],curveK:[0,3],need:[1,20],lives:[1,20],healTime:[.5,30],healDelay:[0,5]};
+const DEF={speed:290,maxCharge:.4,minSpd:400,maxSpd:1400,rec:.25,arrowLife:.9,arrowDmg:34,bounceK:1,dashCd:1.6,dashSpd:1500,dashTime:.14,curveWin:1,curveK:1,need:3,lives:5,healTime:3,healDelay:1.5,god:false,selfHit:true,healOn:true,startAmmo:10,quiverCap:0,infAmmo:false};
+const LIM={speed:[100,900],maxCharge:[.1,5],minSpd:[100,2000],maxSpd:[200,3000],rec:[0,2],arrowLife:[.2,3],arrowDmg:[1,200],bounceK:[0,1.2],dashCd:[0,5],dashSpd:[300,4000],dashTime:[.05,.6],curveWin:[0,3],curveK:[0,3],need:[1,20],lives:[1,20],healTime:[.5,30],healDelay:[0,5],startAmmo:[0,500],quiverCap:[0,1000]};
 // Bot difficulty (server-wide). aimErr = aim error in radians, reload = seconds between shots, dmg = damage multiplier.
 const PRESETS={easy:{aimErr:.8,speed:90,reload:1.8,sight:450,dash:.1,dmg:.5,floorScale:.3},normal:{aimErr:.6,speed:115,reload:1.1,sight:550,dash:.3,dmg:.75,floorScale:.5},hard:{aimErr:.34,speed:150,reload:.4,sight:650,dash:.6,dmg:1,floorScale:1}};
 const BLIM={aimErr:[0,1.5],speed:[40,300],reload:[.25,4],sight:[200,900],dash:[0,1],dmg:[.1,1.5],floorScale:[0,2]};
 const BD={...PRESETS.normal};
+// Arrows (the quiver) are both your ammo and your score. These settings are server-wide and can be changed from the test panel.
+const ECONDEF={spawnRate:1.5,maxPick:60,pickVal:1,dropPct:1,dropLife:60,botDrop:5,   // floor arrows: spawn per second per floor, max on the floor, arrows each, share of a quiver dropped on death, seconds a drop lasts, arrows a bot drops
+  kill:6,botKill:2,quiverDiv:5,bonusCap:20,bounty1:25,bounty2:15,bounty3:10,         // points: per kill, per bot kill, +1 per this many arrows the victim carried (capped), bounty for killing the #1/#2/#3 player
+  floorPts:10,floorStep:5,floorMult:.15,topMult:2,multCap:4,survive:1,surviveEvery:20,topMin:4};   // points: climbing a floor, +per floor reached, earnings bonus per floor, multiplier while you are top 3, cap, trickle for surviving, players needed online for top-3 rules
+const ELIM={spawnRate:[0,20],maxPick:[0,300],pickVal:[1,20],dropPct:[0,1],dropLife:[5,600],botDrop:[0,50],kill:[0,100],botKill:[0,50],quiverDiv:[1,50],bonusCap:[0,200],bounty1:[0,200],bounty2:[0,200],bounty3:[0,200],floorPts:[0,200],floorStep:[0,50],floorMult:[0,2],topMult:[1,5],multCap:[1,10],survive:[0,20],surviveEvery:[5,300],topMin:[1,50]};
+const ECON={...ECONDEF};
 // ---- static files ----
 const PUB=path.join(__dirname,'public'),MIME={'.html':'text/html; charset=utf-8','.json':'application/json','.js':'text/javascript','.webmanifest':'application/manifest+json','.png':'image/png','.jpg':'image/jpeg','.webp':'image/webp','.svg':'image/svg+xml','.mp3':'audio/mpeg','.ogg':'audio/ogg','.wav':'audio/wav'};
 const srv=http.createServer((q,r)=>{
@@ -88,8 +93,8 @@ function wallsFor(f){   // none on floor 1; pinwheel of bars from floor 2; corne
   return w;
 }
 const hitWall=(w,x,y,m=2)=>w.some(q=>x>=q.x-m&&x<=q.x+q.w+m&&y>=q.y-m&&y<=q.y+q.h+m);
-const room=f=>{let r=rooms.get(f);if(!r){r={f,ps:new Map(),ar:[],ev:[],bo:undefined,w:wallsFor(f)};rooms.set(f,r)}return r};
-const mkEnt=o=>Object.assign({a:0,ma:0,d:0,fire:false,dcd:0,dash:0,charge:0,charging:false,rec:0,hp:100,kills:0,tk:0,vx:0,vy:0,spd:290,c:{...DEF},floor:0,bot:false,av:0,pa:0,cwl:0,deaths:0,best:1,gi:0,hurt:0,skin:'classic',token:null,owner:null,acct:null,session:null},o);
+const room=f=>{let r=rooms.get(f);if(!r){r={f,ps:new Map(),ar:[],ev:[],bo:undefined,w:wallsFor(f),pk:[],pkv:0,sp:0,pid:1};rooms.set(f,r);for(let i=0;i<Math.floor(ECON.maxPick*.6);i++)spawnPick(r,ECON.pickVal)}return r};
+const mkEnt=o=>Object.assign({a:0,ma:0,d:0,fire:false,dcd:0,dash:0,charge:0,charging:false,rec:0,hp:100,kills:0,tk:0,vx:0,vy:0,spd:290,c:{...DEF},floor:0,bot:false,av:0,pa:0,cwl:0,deaths:0,best:1,gi:0,hurt:0,ammo:0,gq:[],pkv:-1,rank:0,top3:false,alive:0,skin:'classic',token:null,owner:null,acct:null,session:null},o);
 function spawnPos(r){for(let i=0;i<60;i++){const x=R(150,A-150),y=R(150,A-150);if(!hitWall(r.w,x,y,50))return[x,y]}return[150,150]}
 function pushOut(p,w){
   for(const q of w){
@@ -105,14 +110,34 @@ function move(p,w){const dx=p.vx*DT,dy=p.vy*DT,n=Math.max(1,Math.ceil(Math.hypot
 function place(p,f){
   if(p.floor)rooms.get(p.floor)?.ps.delete(p.id);
   const r=room(f),[sx,sy]=spawnPos(r);
-  Object.assign(p,{floor:f,x:sx,y:sy,vx:0,vy:0,hp:100,dash:0,kills:0,charge:0,charging:false,rec:0,hurt:0});
+  Object.assign(p,{floor:f,x:sx,y:sy,vx:0,vy:0,hp:100,dash:0,kills:0,charge:0,charging:false,rec:0,hurt:0,pkv:-1});
   p.best=Math.max(p.best,f);r.ps.set(p.id,p);
 }
 function spawnBot(r){const [sx,sy]=spawnPos(r);const b=mkEnt({id:nid++,name:'Bot',skin:'bot',hue:Math.round(R(0,360)),bot:true,floor:r.f,x:sx,y:sy,wt:0,want:1,err:0});r.ps.set(b.id,b)}
 function doDash(p){if(p.dcd>0)return;p.dash=p.c.dashTime;p.dcd=p.c.dashCd;p.cwl=p.c.curveWin;p.vx=Math.cos(p.ma)*p.c.dashSpd;p.vy=Math.sin(p.ma)*p.c.dashSpd;
   const r=rooms.get(p.floor);if(r)r.ev.push([Math.round(p.x),Math.round(p.y),p.hue,4,p.id])}
 function muzzle(p,r){const x=p.x+Math.cos(p.a)*18,y=p.y+Math.sin(p.a)*18;return hitWall(r.w,x,y)?[p.x,p.y]:[x,y]}
+// ---- arrows on the floor, points ----
+const pr=n=>6+Math.min(16,Math.sqrt(n)*2.2);   // pickup radius grows with the pile
+function spawnPick(r,n,x,y,drop){if(x===undefined){const sp=spawnPos(r);x=sp[0];y=sp[1]}r.pk.push({id:r.pid++,x:Math.round(x),y:Math.round(y),n,drop:!!drop,exp:drop?Date.now()+ECON.dropLife*1000:0});r.pkv++}
+function collect(p,r){
+  for(let i=r.pk.length-1;i>=0;i--){
+    const k=r.pk[i];if(Math.hypot(k.x-p.x,k.y-p.y)>=18+pr(k.n))continue;
+    let take=k.n;if(p.c.quiverCap>0)take=Math.min(take,Math.max(0,p.c.quiverCap-p.ammo));if(take<=0)continue;
+    p.ammo+=take;k.n-=take;r.ev.push([k.x,k.y,p.hue,5,p.id,take]);if(k.n<=0)r.pk.splice(i,1);r.pkv++;
+  }
+}
+function earn(p,base,why){   // points = base x floor bonus x top-3 bonus
+  let m=1+ECON.floorMult*(p.floor-1);if(p.top3)m*=ECON.topMult;m=Math.min(m,ECON.multCap);
+  const n=Math.round(base*m);if(n>0){give(p,n);p.gq.push([n,why,p.top3?1:0])}
+}
+function reward(k,v){
+  if(v.bot){earn(k,ECON.botKill,'kill');return}
+  earn(k,ECON.kill+Math.min(ECON.bonusCap,Math.floor(v.ammo/ECON.quiverDiv)),'kill');          // fatter quiver = bigger reward
+  if(v.top3&&v.rank>=1&&v.rank<=3)earn(k,[ECON.bounty1,ECON.bounty2,ECON.bounty3][v.rank-1],'bounty'+v.rank);   // bounty on the leaderboard
+}
 function loose(p,r){
+  if(!p.bot&&!p.c.infAmmo)p.ammo=Math.max(0,p.ammo-1);
   const c=p.c,lo=Math.min(c.minSpd,c.maxSpd),hi=Math.max(c.minSpd,c.maxSpd),s=lo+(hi-lo)*Math.min(1,p.charge/c.maxCharge);
   // curve shot: dash, then flick your aim and release inside the window; turn rate follows how fast the aim was swung
   let w=0;if(!p.bot&&p.cwl>0&&Math.abs(p.av)>2){w=Math.max(-2.2,Math.min(2.2,p.av*.12*c.curveK));p.cwl=0}
@@ -158,7 +183,7 @@ wss.on('connection',(ws,req)=>{
         p.token=t;p.dev=String(d.key||'')===DEV_KEY;
         let a=null;if(/^[a-f0-9]{64}$/.test(String(d.session||'')))a=await store.session(d.session);
         await bind(a&&{id:a.id,email:a.email,name:a.name},a?d.session:null);
-        sendProf(p);if(p.dev)ws.send(JSON.stringify({t:'bd',v:BD}));return;
+        sendProf(p);if(p.dev){ws.send(JSON.stringify({t:'bd',v:BD}));ws.send(JSON.stringify({t:'econ',v:ECON}))}return;
       }
       if(!p.owner)return;
       if(d.t==='register'||d.t==='login'){
@@ -201,16 +226,21 @@ wss.on('connection',(ws,req)=>{
         }finally{p.busy=false}
         return;
       }
-      if(d.t==='join'){if(p.floor)return;p.name=String(d.name||p.acct?.name||'player').slice(0,12);p.skin=prof(p).skin;p.deaths=0;p.best=1;p.kills=0;p.tk=0;place(p,1);return}
+      if(d.t==='join'){if(p.floor)return;p.name=String(d.name||p.acct?.name||'player').slice(0,12);p.skin=prof(p).skin;p.deaths=0;p.best=1;p.kills=0;p.tk=0;p.ammo=p.c.startAmmo;p.alive=0;p.gq=[];place(p,1);return}
       if(d.t==='buy'){const s=SK.get(String(d.id)),x=prof(p);if(!s||x.owned.includes(String(d.id))||x.points<s.price)return;x.points-=s.price;x.owned.push(String(d.id));dirtyP.add(p.owner);sendProf(p);return}
       if(d.t==='equip'){const x=prof(p),id=String(d.id);if(!x.owned.includes(id))return;x.skin=id;p.skin=id;dirtyP.add(p.owner);sendProf(p);return}
       if(!p.floor)return;
       if(d.t==='in'){const na=num(d.a,0,7);if(!p.gi){p.gi=1;p.pa=na}p.a=na;p.ma=d.m===undefined?na:num(d.m,0,7);p.d=Math.max(0,num(d.d,0));p.fire=!!d.f}
       else if(d.t==='dash')doDash(p);
       else if(!p.dev)return;
-      else if(d.t==='cfg'){if(d.k==='god'||d.k==='selfHit'||d.k==='healOn')p.c[d.k]=!!d.v;else if(LIM[d.k])p.c[d.k]=cl(d.v,LIM[d.k],DEF[d.k])}
+      else if(d.t==='cfg'){if(d.k==='god'||d.k==='selfHit'||d.k==='healOn'||d.k==='infAmmo')p.c[d.k]=!!d.v;else if(LIM[d.k])p.c[d.k]=cl(d.v,LIM[d.k],DEF[d.k])}
       else if(d.t==='floor')place(p,Math.max(1,Math.min(99,Math.round(num(d.v,1)))));
       else if(d.t==='bots'){const n=Math.round(num(d.v,-1,100));room(p.floor).bo=n<0?undefined:Math.min(40,n)}
+      else if(d.t==='econ'||d.t==='econreset'||d.t==='giveammo'){
+        if(d.t==='giveammo')p.ammo+=Math.round(num(d.v,50,10000));
+        else{if(d.t==='econ'&&Object.hasOwn(ELIM,d.k))ECON[d.k]=cl(d.v,ELIM[d.k],ECON[d.k]);if(d.t==='econreset')Object.assign(ECON,ECONDEF);
+          for(const c of wss.clients||[])if(c.p?.dev&&c.readyState===1)c.send(JSON.stringify({t:'econ',v:ECON}))}
+      }
       else if(d.t==='bd'||d.t==='bdpreset'){
         if(d.t==='bd'&&Object.hasOwn(BLIM,d.k))BD[d.k]=cl(d.v,BLIM[d.k],BD[d.k]);
         if(d.t==='bdpreset'&&Object.hasOwn(PRESETS,d.v))Object.assign(BD,PRESETS[d.v]);
@@ -221,9 +251,14 @@ wss.on('connection',(ws,req)=>{
   ws.on('close',()=>{rooms.get(p.floor)?.ps.delete(p.id);release(p.owner,ws)});
 });
 function tick(){
-  if(++lbT%10===0)lb=[...rooms.values()].flatMap(r=>[...r.ps.values()].filter(p=>!p.bot)).sort((a,b)=>b.tk-a.tk||b.floor-a.floor).slice(0,5).map(p=>[p.id,p.name,p.tk,p.floor]);
+  if(++lbT%10===0){   // leaderboard = biggest quivers; ranks decide the top-3 rules
+    const hs=[...rooms.values()].flatMap(r=>[...r.ps.values()].filter(p=>!p.bot)).sort((a,b)=>b.ammo-a.ammo||b.floor-a.floor||b.tk-a.tk);
+    hs.forEach((p,i)=>{p.rank=i+1;p.top3=hs.length>=ECON.topMin&&i<3});lb=hs.slice(0,5).map(p=>[p.id,p.name,p.ammo,p.floor]);
+  }
   for(const r of [...rooms.values()]){
     if(![...r.ps.values()].some(p=>!p.bot)){rooms.delete(r.f);continue}
+    {const n0=r.pk.length;r.pk=r.pk.filter(k=>!k.exp||k.exp>Date.now());if(r.pk.length!==n0)r.pkv++;   // drops expire, ambient arrows keep spawning up to the cap
+     let nat=r.pk.reduce((c,k)=>c+(k.drop?0:1),0);r.sp+=ECON.spawnRate*DT;while(r.sp>=1){r.sp-=1;if(nat<ECON.maxPick){spawnPick(r,ECON.pickVal);nat++}}}
     const target=r.bo??Math.min(4+2*r.f,16),bots=[...r.ps.values()].filter(p=>p.bot);
     for(let n=bots.length;n<target;n++)spawnBot(r);
     for(let n=bots.length;n>target;n--)r.ps.delete(bots.pop().id);
@@ -234,7 +269,8 @@ function tick(){
       if(p.dash<=0){const s=(p.bot?p.spd:p.c.speed)*Math.min(1,p.d/90);p.vx=Math.cos(p.ma)*s;p.vy=Math.sin(p.ma)*s}
       p.dash-=DT;p.dcd-=DT;p.rec-=DT;
       move(p,r.w);
-      if(p.fire&&p.rec<=0){p.charging=true;p.charge=Math.min(p.c.maxCharge,p.charge+DT)}
+      if(!p.bot){if(r.pk.length)collect(p,r);p.alive+=DT;if(p.alive>=ECON.surviveEvery){p.alive-=ECON.surviveEvery;earn(p,ECON.survive,'time')}}
+      if(p.fire&&p.rec<=0&&(p.charging||p.bot||p.c.infAmmo||p.ammo>0)){p.charging=true;p.charge=Math.min(p.c.maxCharge,p.charge+DT)}
       else if(p.charging&&!p.fire){loose(p,r);p.charging=false;p.charge=0;p.rec=p.bot?BD.reload:p.c.rec}
       // healing: not shot at recently, not drawing or shooting. Gained health is kept when you start shooting again.
       p.hurt-=DT;if(!p.bot&&p.c.healOn&&p.hurt<=0&&!p.fire&&!p.charging&&p.rec<=0&&p.hp<100)p.hp=Math.min(100,p.hp+100/p.c.healTime*DT);
@@ -252,11 +288,12 @@ function tick(){
         if(v.hp<=0){
           r.ev.push([Math.round(v.x),Math.round(v.y),v.hue,1,a.o,v.id]);
           const k=r.ps.get(a.o),credit=k&&k!==v&&!k.bot;
-          if(credit){k.tk++;give(k,v.bot?PTS.bot:PTS.kill)}
+          {const dn=v.bot?ECON.botDrop:Math.round(v.ammo*ECON.dropPct);if(dn>0)spawnPick(r,dn,v.x,v.y,true)}   // a knocked-out player drops their whole quiver as one pile
+          if(credit){k.tk++;reward(k,v)}
           if(v.bot)r.ps.delete(v.id);
           else if(++v.deaths>=v.c.lives){r.ps.delete(v.id);v.floor=0;v.fire=false;if(v.ws.readyState===1)v.ws.send(JSON.stringify({t:'over',best:v.best,tk:v.tk,lives:v.c.lives}))}   // out of lives: home screen
-          else place(v,Math.max(1,r.f-1));                                                    // knocked out: drop a floor
-          if(credit&&++k.kills>=k.c.need){give(k,PTS.floor);place(k,r.f+1)}                    // climb
+          else{place(v,Math.max(1,r.f-1));v.ammo=v.c.startAmmo}                                                    // knocked out: drop a floor
+          if(credit&&++k.kills>=k.c.need){earn(k,ECON.floorPts+ECON.floorStep*(r.f-1),'floor');place(k,r.f+1)}                    // climb
         }
         break;
       }
@@ -264,13 +301,17 @@ function tick(){
     }
     r.ar=r.ar.filter(a=>a.l>0);
     const P=[...r.ps.values()];
-    const pl=P.map(p=>[p.id,Math.round(p.x),Math.round(p.y),+p.a.toFixed(2),Math.round(p.hp),p.hue,p.dash>0?1:0,p.name,p.charging?+(p.charge/p.c.maxCharge).toFixed(2):0,p.bot?1:0,p.skin]);
+    const pl=P.map(p=>[p.id,Math.round(p.x),Math.round(p.y),+p.a.toFixed(2),Math.round(p.hp),p.hue,p.dash>0?1:0,p.name,p.charging?+(p.charge/p.c.maxCharge).toFixed(2):0,p.bot?1:0,p.skin,p.ammo]);
     const wl=r.w.map(q=>[q.x,q.y,q.w,q.h]),ar=r.ar.map(a=>[Math.round(a.x),Math.round(a.y),Math.round(a.vx),Math.round(a.vy),a.o,a.w?1:0]);
-    for(const p of P)if(!p.bot&&p.ws.readyState===1)p.ws.send(JSON.stringify({t:'s',id:p.id,fl:r.f,k:p.kills,nd:p.c.need,lv:p.c.lives-p.deaths,pt:(prof(p)||{}).points||0,dcd:Math.max(0,+p.dcd.toFixed(2)),dm:p.c.dashCd,cw:+Math.max(0,p.cwl).toFixed(2),lb,w:wl,p:pl,a:ar,e:r.ev}));
+    const pkl=r.pk.map(k=>[k.id,k.x,k.y,k.n,k.drop?1:0]);
+    for(const p of P)if(!p.bot&&p.ws.readyState===1){
+      const m={t:'s',id:p.id,fl:r.f,k:p.kills,nd:p.c.need,q:p.ammo,rk:p.rank,t3:p.top3?1:0,gq:p.gq.splice(0),lv:p.c.lives-p.deaths,pt:(prof(p)||{}).points||0,dcd:Math.max(0,+p.dcd.toFixed(2)),dm:p.c.dashCd,cw:+Math.max(0,p.cwl).toFixed(2),lb,w:wl,p:pl,a:ar,e:r.ev};
+      if(p.pkv!==r.pkv){m.pk=pkl;p.pkv=r.pkv}   // floor arrows are only re-sent when they change
+      p.ws.send(JSON.stringify(m))}
     r.ev=[];
   }
 }
 function seg(px,py,x1,y1,x2,y2){const dx=x2-x1,dy=y2-y1,l=dx*dx+dy*dy;let t=l?((px-x1)*dx+(py-y1)*dy)/l:0;t=Math.max(0,Math.min(1,t));return Math.hypot(px-(x1+dx*t),py-(y1+dy*t))}
 setInterval(()=>{try{tick()}catch(e){console.error('tick error:',e)}},1000/TICK);   // one bad tick must never take the server down
 if(require.main===module)store.init().then(()=>srv.listen(PORT,()=>console.log('imoveryou.io on http://localhost:'+PORT))).catch(e=>{console.error('startup failed:',e);process.exit(1)});
-module.exports={rooms,tick,wss,srv,BD,cache,store,flushProfiles};
+module.exports={rooms,tick,wss,srv,BD,ECON,cache,store,flushProfiles};
