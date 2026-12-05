@@ -18,6 +18,8 @@ Sound names the game plays:
   dash     a player dashes
   floorup  you move up a floor
   menu     any button press in the menus
+  pickup   you collect arrows from the floor
+  empty    you try to shoot with an empty quiver
 
 File tips:
   - .mp3, .ogg or .wav all work. Keep each file short (0.1 to 1.5 seconds) and small (under about 100 KB).
