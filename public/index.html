@@ -65,7 +65,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--fg);outline-off
 <button class="dashbtn hide" id="dashbtn">DASH</button>
 <div class="thint hide" id="thint"><span>MOVE</span><span>AIM: hold to draw, release to fire</span></div>
 <div class="shop hide" id="howto"><h1 style="margin:0">How to play</h1><div class="grid" id="howgrid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))"></div><button class="alt" id="howx">Back</button></div>
-<div class="shop hide" id="settings"><h1 style="margin:0">Settings</h1><button class="alt" id="joybtn"></button>
+<div class="shop hide" id="settings"><h1 style="margin:0">Settings</h1><button class="alt" id="joybtn"></button><button class="alt" id="mutebtn"></button>
+  <label class="sub" style="font-size:14px">Sound volume <input id="volr" type="range" min="0" max="100" style="vertical-align:middle"></label>
   <p class="sub" style="max-width:44ch;font-size:14px;line-height:1.5">Joystick on: touch the left half of the screen to move, touch the right half to aim (hold to draw the bow, let go to fire), and use the DASH button. Off: touch and drag to steer toward your finger, hold to draw.</p>
   <button class="alt" id="setx">Back</button></div>
 <div class="shop hide" id="acct"><h1 style="margin:0">Account</h1>
@@ -86,7 +87,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--fg);outline-off
   <p id="mt"></p>
   <input id="nm" maxlength="12" placeholder="Your name">
   <div class="row"><button id="play">Play</button><button class="alt" id="shopbtn">Skins shop</button></div>
-  <div class="row"><button class="alt" id="howbtn">How to play</button><button class="alt" id="setbtn">Settings</button><button class="alt" id="acctbtn">Account</button></div>
+  <div class="row"><button class="alt" id="howbtn">How to play</button><button class="alt" id="setbtn">Settings</button><button class="alt" id="acctbtn">Account</button><button class="alt" id="aboutbtn">About .io games</button></div>
   <div class="sub" id="mpts"></div>
 </div>
 <div class="shop hide" id="shop">
@@ -161,15 +162,15 @@ function startGame(){
 function join(){send({t:'join',name:$('nm').value||'player'});$('menu').classList.add('hide');$('shop').classList.add('hide')}
 function onProf(s){prof=s;acct=s.acct;authed=true;if(!acct&&ls('iov_session'))ls('iov_session','');if(acct&&!$('nm').value)$('nm').value=acct.name;renderAcct();renderShop();if(s.dev)buildDev();if(want){want=false;join()}}
 function over(s){
-  my=0;floor=0;kills=-1;E.clear();AR=[];WL=[];g.fillStyle='#0f1a19';g.fillRect(0,0,W,H);
+  sfx('death',1);my=0;floor=0;kills=-1;E.clear();AR=[];WL=[];g.fillStyle='#0f1a19';g.fillRect(0,0,W,H);
   menuText('Out of lives after '+s.lives+' knockouts. Best floor: '+s.best+' · Kills: '+s.tk+'. Spend your points in the shop, then play again.');
   $('play').textContent='Play again';showMenu();
 }
 function snap(s){
   my=s.id;
-  if(s.fl!==floor){if(floor)banner(s.fl>floor?'Floor '+s.fl:'Back to floor '+s.fl);floor=s.fl;E.clear()}
+  if(s.fl!==floor){if(floor){const up=s.fl>floor;banner(up?'Floor '+s.fl:'Back to floor '+s.fl);sfx(up?'floorup':'death',1)}floor=s.fl;E.clear()}
   if(s.nd!==need||!pips.children.length){need=s.nd;setPips()}
-  kills=s.k;lives=s.lv;pts=s.pt;prof.points=s.pt;hud();dcd=s.dcd;dm=s.dm;cw=s.cw;
+  if(s.k>kills&&kills>=0)sfx('kill',1);kills=s.k;lives=s.lv;pts=s.pt;prof.points=s.pt;hud();dcd=s.dcd;dm=s.dm;cw=s.cw;
   const k=JSON.stringify(s.lb);if(k!==lbKey){lbKey=k;const L=$('lb');L.textContent='';const t=document.createElement('b');t.textContent='Top players';L.appendChild(t);
     for(const r of s.lb){const d=document.createElement('div');if(r[0]===my)d.className='me';const a=document.createElement('span'),b=document.createElement('span');a.textContent=r[1];b.textContent=r[2]+' kills · F'+r[3];d.append(a,b);L.appendChild(d)}}
   const seen=new Set();
@@ -177,7 +178,14 @@ function snap(s){
     Object.assign(e,{tx:q[1],ty:q[2],a:q[3],hp:q[4],hue:q[5],dash:q[6],name:q[7],ch:q[8],bot:q[9],skin:q[10]})}
   for(const k2 of E.keys())if(!seen.has(k2))E.delete(k2);
   AR=s.a;WL=s.w||[];arT=performance.now();
-  for(const v of s.e){burst(v[0],v[1],v[2],v[3]===1?26:v[3]===2?4:6);if(v[3]===1&&v[4]===my)shake=8}
+  const md=(x,y)=>{const m=E.get(my);return m?Math.max(0,1-Math.hypot(x-m.x,y-m.y)/1000):1};   // quieter when far away
+  for(const v of s.e){const ty=v[3],vol=md(v[0],v[1]);
+    if(ty<=2)burst(v[0],v[1],v[2],ty===1?26:ty===2?4:6);
+    if(ty===0)sfx('hit',v[4]===my?1:vol*.6);
+    else if(ty===1){if(v[4]===my)shake=8;if(v[5]!==my)sfx('death',vol*.7)}
+    else if(ty===2)sfx('bounce',vol*.7);
+    else if(ty===3)sfx('shoot',v[4]===my?.7:vol*.5,{power:v[5]});
+    else if(ty===4)sfx('dash',v[4]===my?.7:vol*.5)}
 }
 
 // ---------- drawing ----------
@@ -241,7 +249,7 @@ addEventListener('keydown',e=>{
 const PCFG=[['maxCharge','Max draw time (s)',.1,5,.1,.4],['rec','Recovery after a shot (s)',0,2,.05,.25],['minSpd','Slowest arrow (px/s)',100,2000,50,400],['maxSpd','Fastest arrow (px/s)',200,3000,50,1400],
  ['arrowLife','Arrow flight time (s)',.2,3,.1,.9],['arrowDmg','Arrow damage (100 = one-shot)',1,200,1,34],['bounceK','Speed kept per wall bounce',0,1.2,.05,1],
  ['speed','Player speed',100,900,10,290],['dashCd','Dash cooldown (s)',0,5,.1,1.6],['dashSpd','Dash speed',300,4000,50,1500],['dashTime','Dash duration (s)',.05,.6,.01,.14],
- ['curveWin','Curve window after dash (s)',0,3,.1,1],['curveK','Curve strength x',0,3,.1,1],['need','Kills to climb a floor',1,20,1,3],['lives','Lives (knockouts allowed)',1,20,1,5]];
+ ['curveWin','Curve window after dash (s)',0,3,.1,1],['curveK','Curve strength x',0,3,.1,1],['need','Kills to climb a floor',1,20,1,3],['lives','Lives (knockouts allowed)',1,20,1,5],['healTime','Full heal time (s)',.5,30,.5,3],['healDelay','Wait after being hit (s)',0,5,.1,1.5]];
 // bot difficulty: server-wide
 const BCFG=[['aimErr','Aim error (rad, higher = easier)',0,1.5,.02],['reload','Time between shots (s)',.25,4,.05],['speed','Move speed',40,300,5],['sight','Sight range',200,900,10],['dash','Dash chance when hurt',0,1,.05],['dmg','Damage multiplier',.1,1.5,.05],['floorScale','Harder per floor x',0,2,.05]];
 let devBuilt=false,brows={},pendingBd=null;
@@ -253,10 +261,11 @@ function buildDev(){
     const i=document.createElement('input');i.type='range';i.min=min;i.max=max;i.step=step;i.value=val;i.oninput=()=>{v.textContent=i.value;fn(+i.value)};dev.append(l,i);return[i,v]};
   const btn=(t,fn)=>{const b=document.createElement('button');b.textContent=t;b.onclick=()=>fn(b);dev.append(b);return b};
   h3('You');for(const [k,l,mn,mx,st,d] of PCFG)prows.push([k,d,...slider(l,mn,mx,st,d,v=>send({t:'cfg',k,v}))]);
-  let god=false,self=true;
+  let god=false,self=true,heal=true;
   btn('God mode: off',b=>{god=!god;b.textContent='God mode: '+(god?'on':'off');send({t:'cfg',k:'god',v:god})});
   btn('Own bounced arrows hurt: on',b=>{self=!self;b.textContent='Own bounced arrows hurt: '+(self?'on':'off');send({t:'cfg',k:'selfHit',v:self})});
-  btn('Reset my settings',()=>{for(const [k,d,i,v] of prows){i.value=d;v.textContent=d;send({t:'cfg',k,v:d})}send({t:'cfg',k:'god',v:false});send({t:'cfg',k:'selfHit',v:true})});
+  btn('Healing: on',b=>{heal=!heal;b.textContent='Healing: '+(heal?'on':'off');send({t:'cfg',k:'healOn',v:heal})});
+  btn('Reset my settings',()=>{heal=true;send({t:'cfg',k:'healOn',v:true});for(const [k,d,i,v] of prows){i.value=d;v.textContent=d;send({t:'cfg',k,v:d})}send({t:'cfg',k:'god',v:false});send({t:'cfg',k:'selfHit',v:true})});
   h3('Bots');slider('Bots on this floor (-1 = auto)',-1,40,1,-1,v=>send({t:'bots',v}));
   for(const p of ['easy','normal','hard'])btn(p[0].toUpperCase()+p.slice(1),()=>send({t:'bdpreset',v:p}));
   for(const [k,l,mn,mx,st] of BCFG)brows[k]=slider(l,mn,mx,st,mn,v=>send({t:'bd',k,v}));
@@ -267,6 +276,43 @@ function buildDev(){
 }
 $('devbtn').onclick=()=>$('dev').classList.toggle('hide');
 
+// ---------- sound: built-in synthesized effects. To use your own, see assets/sfx/README.txt ----------
+let AC=null,master=null,NB=null,OUT=null,sfxVol=parseFloat(ls('iov_vol')||'0.7'),muted=ls('iov_mute')==='1';
+const BUF={},SL={};
+function audio(){
+  if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.connect(AC.destination);
+    NB=AC.createBuffer(1,AC.sampleRate,AC.sampleRate);const d=NB.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;loadCustom()}catch{AC=null}}
+  if(AC&&AC.state==='suspended')AC.resume();return AC;
+}
+async function loadCustom(){try{const m=await (await fetch('assets/sfx/sfx.json')).json();for(const [n,f] of Object.entries(m)){try{BUF[n]=await AC.decodeAudioData(await (await fetch('assets/sfx/'+f)).arrayBuffer())}catch{}}}catch{}}
+function tone(type,f0,f1,dur,vol,delay=0){const t=AC.currentTime+delay,o=AC.createOscillator(),g2=AC.createGain();o.type=type;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(Math.max(1,f1),t+dur);
+  g2.gain.setValueAtTime(0,t);g2.gain.linearRampToValueAtTime(vol,t+.005);g2.gain.exponentialRampToValueAtTime(.0001,t+dur);o.connect(g2);g2.connect(OUT);o.start(t);o.stop(t+dur+.02)}
+function hiss(f0,f1,dur,vol,q=1){const t=AC.currentTime,s=AC.createBufferSource(),b=AC.createBiquadFilter(),g2=AC.createGain();s.buffer=NB;b.type='bandpass';b.Q.value=q;
+  b.frequency.setValueAtTime(f0,t);b.frequency.exponentialRampToValueAtTime(f1,t+dur);g2.gain.setValueAtTime(vol,t);g2.gain.exponentialRampToValueAtTime(.0001,t+dur);s.connect(b);b.connect(g2);g2.connect(OUT);s.start(t);s.stop(t+dur+.02)}
+const SYN={   // the default sounds; each name here can be replaced by a file
+  shoot:o=>{hiss(1800,500,.12,.5,.8);tone('triangle',380+(o.power||0)*520,140,.13,.5)},
+  hit:()=>{tone('square',220,80,.12,.35);hiss(1200,300,.08,.4)},
+  death:()=>{tone('sawtooth',420,50,.55,.4);hiss(800,100,.4,.3)},
+  bounce:()=>tone('sine',1100,1600,.09,.35),
+  menu:()=>tone('sine',700,900,.05,.3),
+  kill:()=>{tone('sine',520,520,.12,.4);tone('sine',780,780,.2,.4,.1)},
+  dash:()=>hiss(300,2200,.2,.6,.6),
+  floorup:()=>{[392,494,587,784].forEach((f,i)=>tone('triangle',f,f,.14,.4,i*.09))},
+};
+function sfx(name,vol=1,o={}){
+  try{
+    if(muted||sfxVol<=0||vol<=.03)return;const ac=audio();if(!ac)return;
+    const now=performance.now();if(now-(SL[name]||0)<45)return;SL[name]=now;   // never stack the same sound many times at once
+    const g2=ac.createGain();g2.gain.value=Math.min(1,vol)*sfxVol;g2.connect(master);OUT=g2;
+    if(BUF[name]){const s=ac.createBufferSource();s.buffer=BUF[name];s.connect(g2);s.start();return}
+    if(SYN[name])SYN[name](o);
+  }catch{}
+}
+addEventListener('pointerdown',audio);addEventListener('keydown',audio);   // browsers only allow sound after a tap or key press
+document.addEventListener('click',e=>{if(e.target.closest&&e.target.closest('button'))sfx('menu')});
+const muteLabel=()=>{$('mutebtn').textContent='Sound: '+(muted?'Off':'On')};
+$('mutebtn').onclick=()=>{muted=!muted;ls('iov_mute',muted?'1':'0');muteLabel()};
+$('volr').value=sfxVol*100;$('volr').oninput=()=>{sfxVol=$('volr').value/100;ls('iov_vol',String(sfxVol))};$('volr').onchange=()=>sfx('menu');
 // ---------- tutorial + settings ----------
 const TUT=[['Your goal','Win fights to climb floors. Get 3 kills on a floor to move up. Each knockout drops you one floor, and after 5 knockouts your run ends. Try to top the leaderboard.'],
 ['Moving','Mouse: your archer moves toward the cursor, and the farther away the cursor is, the faster you go. Touch: turn on the joystick in Settings. Left side of the screen moves, right side aims.'],
@@ -274,14 +320,16 @@ const TUT=[['Your goal','Win fights to climb floors. Get 3 kills on a floor to m
 ['Dashing','Press Space (or the DASH button) for a quick dash in the direction you are moving. You cannot be hit while you dash. It needs a moment to recharge.'],
 ['Curve shots','Dash, then quickly swing your aim sideways and fire within about a second. The arrow bends the way you swung, and a faster swing makes a sharper curve. Curved arrows are orange.'],
 ['Walls and bounces','From floor 2 there are walls. Arrows bounce off them like billiard balls, so you can bank shots around corners. Careful: your own bounced arrow can hit you too.'],
+['Healing','Stop shooting and stay out of harm\'s way and you heal back to full in about 3 seconds. Any health you have regained is kept, even if you start shooting again, but shooting pauses the healing.'],
 ['Bots and players','Grey names are bots, and they get tougher on higher floors. Coloured names are real players. Both count as kills, but beating real players earns more points.'],
 ['Points and skins','Kills and climbing floors earn points. Spend them in the Skins shop on the home screen to change how your archer looks.']];
 for(const [t,x] of TUT){const c=document.createElement('div');c.className='card';const b=document.createElement('b'),p=document.createElement('p');b.textContent=t;p.textContent=x;c.append(b,p);$('howgrid').appendChild(c)}
+$('aboutbtn').onclick=()=>{location.href='about.html'};
 $('howbtn').onclick=()=>$('howto').classList.remove('hide');$('howx').onclick=()=>$('howto').classList.add('hide');
 let joy=ls('iov_joy');joy=joy===null||joy===undefined?matchMedia('(pointer:coarse)').matches:joy==='1';   // on by default for touch screens
 const joyLabel=()=>{$('joybtn').textContent='Touch joystick: '+(joy?'On':'Off')};
 $('joybtn').onclick=()=>{joy=!joy;ls('iov_joy',joy?'1':'0');joyLabel()};
-$('setbtn').onclick=()=>{joyLabel();$('settings').classList.remove('hide')};$('setx').onclick=()=>$('settings').classList.add('hide');
+$('setbtn').onclick=()=>{joyLabel();muteLabel();$('settings').classList.remove('hide')};$('setx').onclick=()=>$('settings').classList.add('hide');
 // ---------- touch joystick: left half = move, right half = aim/draw/fire ----------
 const SR=60,UI='#menu,#shop,#dev,#devbtn,#dashbtn,#howto,#settings,#acct';
 let tl=null,ta=null,moveM=0,moveA=0,aimA=0,faceA=0,aiming=false,aimLock=0,fireUntil=0,touched=false;
