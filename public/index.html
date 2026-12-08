@@ -67,9 +67,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--fg);outline-off
 <button class="dashbtn hide" id="dashbtn">DASH</button>
 <div class="thint hide" id="thint"><span>MOVE</span><span>AIM: hold to draw, release to fire</span></div>
 <div class="shop hide" id="howto"><h1 style="margin:0">How to play</h1><div class="grid" id="howgrid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))"></div><button class="alt" id="howx">Back</button></div>
-<div class="shop hide" id="settings"><h1 style="margin:0">Settings</h1><button class="alt" id="joybtn"></button><button class="alt" id="mutebtn"></button><button class="alt" id="bgbtn"></button>
+<div class="shop hide" id="settings"><h1 style="margin:0">Settings</h1><button class="alt" id="joybtn"></button><button class="alt" id="mutebtn"></button><button class="alt" id="bgbtn"></button><button class="alt" id="tfbtn"></button>
   <label class="sub" style="font-size:14px">Sound volume <input id="volr" type="range" min="0" max="100" style="vertical-align:middle"></label>
-  <p class="sub" style="max-width:46ch;font-size:14px;line-height:1.5">Tap to move: touch where you want to go. Your archer walks there and shoots that way, and holding your finger down keeps firing. Two joysticks: touch the left half to move and the right half to aim (hold to draw, let go to fire), plus the DASH button. Mouse: for computers.</p>
+  <p class="sub" style="max-width:46ch;font-size:14px;line-height:1.5">Tap to move: touch where you want to go. Your archer walks there and shoots one arrow that way when you tap. Holding your finger down keeps you moving without firing. Two joysticks: touch the left half to move and the right half to aim (hold to draw, let go to fire), plus the DASH button. Mouse: for computers.</p>
   <button class="alt" id="setx">Back</button></div>
 <div class="shop hide" id="acct"><h1 style="margin:0">Account</h1>
   <p class="sub" style="max-width:44ch;font-size:14px;line-height:1.5">An account keeps your points and skins safe and lets you play on any device. Your guest points and skins move into a new account when you create it.</p>
@@ -382,7 +382,7 @@ $('volr').value=sfxVol*100;$('volr').oninput=()=>{sfxVol=$('volr').value/100;ls(
 // ---------- tutorial + settings ----------
 const TUT=[['Your goal','Win fights to climb floors. Get 3 kills on a floor to move up. Each knockout drops you one floor, and after 5 knockouts your run ends. Try to top the leaderboard.'],
 ['Moving','Mouse: your archer moves toward the cursor, and the farther away the cursor is, the faster you go. Touch: tap where you want to go and your archer walks there. You can switch to two joysticks in Settings.'],
-['Shooting','Mouse: hold left click to draw your bow, then let go to fire. A longer draw means a faster arrow that flies farther. Touch: tapping also shoots toward the spot you tapped, and holding your finger down keeps firing. With joysticks, hold the right side to draw and let go to fire.'],
+['Shooting','Mouse: hold left click to draw your bow, then let go to fire. A longer draw means a faster arrow that flies farther. Touch: each tap shoots one arrow toward the spot you tapped, and holding your finger down just keeps you moving. With joysticks, hold the right side to draw and let go to fire.'],
 ['Your quiver','You start with 10 arrows and every shot uses one, so make them count. Pick up arrows lying on the floor to refill. There is no limit to how many you can carry, and the more you hold, the higher you climb the leaderboard.'],
 ['Hunting the leaders','The leaderboard ranks players by how many arrows they hold. A player who is knocked out drops every arrow they carried in one big pile, and anyone can grab it. Knocking out a top 3 player pays a bounty in points, and while you are in the top 3 you earn double points (when at least 4 players are online). A big quiver makes you a target, so choose when to fight and when to hide.'],
 ['Dashing','Press Space (or the DASH button) for a quick dash in the direction you are moving. You cannot be hit while you dash. It needs a moment to recharge.'],
@@ -398,7 +398,7 @@ const coarse=matchMedia('(pointer:coarse)').matches;
 let ctl=ls('iov_ctl');if(!['mouse','tap','joy'].includes(ctl)){const old=ls('iov_joy');ctl=old==='1'?'joy':coarse?'tap':'mouse'}   // new touch players start with tap-to-move
 const CTL={mouse:'Mouse',tap:'Tap to move',joy:'Two joysticks'};const joyLabel=()=>{$('joybtn').textContent='Controls: '+CTL[ctl]};
 $('joybtn').onclick=()=>{const o=['tap','joy','mouse'];ctl=o[(o.indexOf(ctl)+1)%3];ls('iov_ctl',ctl);resetTouch();joyLabel()};
-$('setbtn').onclick=()=>{joyLabel();muteLabel();bgLabel();$('settings').classList.remove('hide')};$('setx').onclick=()=>$('settings').classList.add('hide');
+$('setbtn').onclick=()=>{joyLabel();muteLabel();bgLabel();tfLabel();$('settings').classList.remove('hide')};$('setx').onclick=()=>$('settings').classList.add('hide');
 // ---------- touch joystick: left half = move, right half = aim/draw/fire ----------
 const SR=60,UI='#menu,#shop,#dev,#devbtn,#dashbtn,#howto,#settings,#acct';
 let tl=null,ta=null,moveM=0,moveA=0,aimA=0,faceA=0,aiming=false,aimLock=0,fireUntil=0,touched=false;
@@ -424,7 +424,16 @@ function joyUp(e){
 let tapT=null,tapD=null,tapFireUntil=0,wasF=false;
 function sendIn(a,d,m,f){if(f&&!wasF&&ammo<=0)sfx('empty',.7);wasF=f;send({t:'in',a,d,m,f})}
 function resetTouch(){tapT=null;tapD=null;tl=ta=null;aiming=false;moveM=0;$('stL').classList.add('hide');$('stR').classList.add('hide')}
-const tapStart=e=>{if(!my)return;touched=true;if(!tapD)tapD={id:e.pointerId,x:e.clientX,y:e.clientY,t0:performance.now()};tapFireUntil=performance.now()+300};
+let tapShoot=ls('iov_tapfire')==='players'?'players':'all',tapAim=0;   // 'all': every tap shoots once. 'players': only a tap on a player shoots (saves arrows)
+const tfLabel=()=>{$('tfbtn').textContent='Tap shooting: '+(tapShoot==='all'?'every tap':'only taps on players')};
+$('tfbtn').onclick=()=>{tapShoot=tapShoot==='all'?'players':'all';ls('iov_tapfire',tapShoot);tfLabel()};
+const tapStart=e=>{
+  if(!my||tapD)return;touched=true;const now=performance.now();tapD={id:e.pointerId,x:e.clientX,y:e.clientY,t0:now};
+  const m=E.get(my);let fire=true;tapAim=0;
+  if(tapShoot==='players'&&m){fire=false;const wx=m.x+(e.clientX-W/2),wy=m.y+(e.clientY-H/2);let best=80;
+    for(const [id,o] of E)if(id!==my){const d=Math.hypot(o.x-wx,o.y-wy);if(d<best){best=d;fire=true;tapAim=id}}}   // tapped near a player: shoot at them
+  if(fire)tapFireUntil=now+300;   // one shot per tap, never repeated while your finger stays down
+};
 const tapMove=e=>{if(tapD&&e.pointerId===tapD.id){tapD.x=e.clientX;tapD.y=e.clientY}};
 function tapEnd(e){if(tapD&&e.pointerId===tapD.id){const m=E.get(my);if(m)tapT={x:m.x+(tapD.x-W/2),y:m.y+(tapD.y-H/2)};tapD=null}}   // after you lift your finger you keep walking to the spot
 function tapInput(){
@@ -432,10 +441,10 @@ function tapInput(){
   if(tapD){tx=m.x+(tapD.x-W/2);ty=m.y+(tapD.y-H/2)}else if(tapT){tx=tapT.x;ty=tapT.y}
   if(tx===undefined){sendIn(faceA,0,faceA,false);return}
   const dx=tx-m.x,dy=ty-m.y,dist=Math.hypot(dx,dy);
-  if(!tapD&&dist<14){tapT=null;sendIn(faceA,0,faceA,false);return}
-  const ang=dist>4?Math.atan2(dy,dx):faceA;faceA=ang;
-  const f=tapD?((now-tapD.t0)%420<300):now<tapFireUntil;   // a tap shoots once; holding keeps shooting
-  sendIn(ang,Math.min(dist,90),ang,f);
+  if(!tapD&&dist<14){tapT=null;sendIn(faceA,0,faceA,now<tapFireUntil);return}
+  const mv=dist>4?Math.atan2(dy,dx):faceA,f=now<tapFireUntil,tg=f&&tapAim?E.get(tapAim):null;
+  const ang=tg?Math.atan2(tg.y-m.y,tg.x-m.x):mv;faceA=ang;   // aim at the tapped player if there is one, otherwise at the spot you tapped
+  sendIn(ang,Math.min(dist,90),mv,f);
 }
 const WHY={kill:'kill',time:'survived',floor:'new floor',bounty1:'BOUNTY: #1 player!',bounty2:'BOUNTY: #2 player!',bounty3:'BOUNTY: #3 player!'};
 function toast(n,why,x2){const d=document.createElement('div'),T=$('toasts');d.className='toast';d.textContent='+'+n+' '+(WHY[why]||why)+(x2?' (top 3 bonus)':'');T.appendChild(d);while(T.children.length>4)T.firstChild.remove();setTimeout(()=>d.remove(),2200)}
